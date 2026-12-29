@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Placement desk</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef1fb;--card:#fff;--ink:#181c3a;--mute:#5d6385;--line:#d5daee;--blue:#2f49d1;--head:#2f49d1;--sun:#ffc43d;--ok:#13734a;--no:#b3322b}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#12142a;--card:#1c1f3c;--ink:#eef0ff;--mute:#a6abd0;--line:#343963;--blue:#98a8ff;--head:#242a63;--ok:#64d6a2;--no:#ff928a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3",system-ui,sans-serif}
+h1,h2,h3{font-family:"Bricolage Grotesque",system-ui,sans-serif;margin:0;line-height:1.15}
+header{background:var(--head);color:#fff;padding:28px max(16px,calc(50% - 590px))}
+h1{font-size:clamp(2rem,5vw,3.2rem);font-weight:800}
+.profile{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}.profile label{display:grid;gap:4px;font-weight:600}
+.profile label:last-child{flex:1;min-width:220px}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button{cursor:pointer}:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.primary{background:var(--sun);color:#181c3a;border-color:var(--sun);font-weight:600}
+main{max-width:1180px;margin:auto;padding:20px 16px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px;align-items:start}
+.tools{display:flex;gap:8px;margin-bottom:10px}.tools input{flex:1;min-width:0}
+#list{display:grid;gap:8px;max-height:75vh;overflow:auto;padding:3px}
+.job{text-align:left;display:flex;justify-content:space-between;align-items:center;gap:10px;border-left:6px solid var(--no)}
+.job.ok{border-left-color:var(--ok)}.job[aria-current=true]{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue)}
+.job small{display:block;color:var(--mute)}
+article{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
+.stamp{display:inline-block;transform:rotate(-4deg);border:3px double;border-radius:6px;padding:2px 12px;font:800 1.1rem "Bricolage Grotesque",sans-serif;color:var(--no);margin:12px 0}
+.stamp.ok{color:var(--ok)}pre{white-space:pre-wrap;font:inherit;margin:0}.jd{margin:12px 0;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 18px}.chip{border-radius:99px}.chip.gap{border:2px dashed var(--no)}
+#log{display:grid;gap:8px;max-height:520px;overflow:auto;margin:10px 0}
+.msg{background:var(--bg);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}.msg.me{justify-self:end;background:var(--blue);color:var(--card)}
+.src{border-left:4px solid var(--sun);padding-left:8px;margin-top:6px;font-size:.92rem}
+form{display:flex;gap:8px}form input{flex:1;min-width:0}
+@media(max-width:800px){main{grid-template-columns:1fr}#list{max-height:45vh}}
+.code{font-family:ui-monospace,monospace;font-size:.9rem;white-space:pre;overflow-x:auto;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card)}
+</style></head><body>
+<header><h1>Find the roles you can apply for</h1>
+<div class="profile" id="profile">
+<label>CGPA<input id="cgpa" type="number" min="0" max="10" step="0.1" value="7.0"></label>
+<label>Branch<select id="branch"><option>CSE</option><option>IT</option><option>ECE</option><option>EEE</option></select></label>
+<label>Active backlogs<input id="backlogs" type="number" min="0" value="0"></label>
+<label>Your skills, separated by commas<input id="skills" value="Java, SQL, Python"></label>
+</div></header>
+<main>
+<section><div class="tools"><input id="find" placeholder="Search role, company or skill" aria-label="Search jobs"><label><input type="checkbox" id="only"> Eligible only</label></div>
+<p id="count"></p><div id="list"></div></section>
+<article><div id="detail">Loading jobs…</div>
+<h3>Prepare with the coach</h3><div id="log" aria-live="polite"></div>
+<div class="chips" id="quick"></div>
+<form id="chat"><input id="q" placeholder="Ask anything: SQL, Java, OOP, HR questions" aria-label="Your question" required><button class="primary">Ask</button></form></article>
+</main>
+<script>
+const $=id=>document.getElementById(id);let jobs=[],current="JD01",latest=0,history=[];
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text??"";if(cls)e.className=cls;return e};
+const post=async(url,body)=>{const r=await fetch(url,{method:"POST",body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);return d};
+function rich(text){const box=el("div");text.split(/```\w*\n?/).forEach((part,i)=>{if(i%2)box.append(el("pre",part,"code"));else for(const line of part.split("\n"))box.append(el("pre",line,line.startsWith("  [")?"src":""))});return box}
+const profile=()=>Object.fromEntries(["cgpa","branch","backlogs","skills"].map(k=>[k,$(k).value]));
+async function load(){
+  const n=++latest;
+  try{const d=await post("/api/jobs",profile());
+    if(n===latest){jobs=d;render()}}
+  catch{$("detail").textContent="Check your CGPA and backlog values, and that server.py is running."}
+}
+function render(){
+  const f=$("find").value.toLowerCase();
+  const shown=jobs.filter(j=>j.text.toLowerCase().includes(f)&&(!$("only").checked||j.ok));
+  $("count").textContent=shown.length?`${shown.length} jobs, ${shown.filter(j=>j.ok).length} you are eligible for`:"No jobs match. Clear the search or the filter.";
+  $("list").replaceChildren(...shown.map(j=>{
+    const b=el("button","","job"+(j.ok?" ok":"")),name=el("span");
+    name.append(el("strong",j.role),el("small",j.firm+", "+j.id));
+    b.append(name,el("span",j.ok?"Eligible":"Not eligible"));
+    b.setAttribute("aria-current",j.id===current);
+    b.onclick=()=>{current=j.id;$("log").replaceChildren();history=[];render()};return b}));
+  const j=jobs.find(x=>x.id===current),chips=el("div","","chips"),why=el("details");
+  j.skills.forEach(s=>{const gap=j.missing.includes(s),c=el("button",(gap?"+ ":"✓ ")+s,"chip"+(gap?" gap":""));c.onclick=()=>ask(s,true);chips.append(c)});
+  why.append(el("summary","Why, with sources"),rich(j.verdict));
+  $("detail").replaceChildren(el("h2",j.role+" at "+j.firm),el("div",j.ok?"Eligible":"Not eligible","stamp"+(j.ok?" ok":"")),why,
+    el("pre",j.text.split("\n").slice(1).join("\n"),"jd"),el("p","Select a skill for a live definition. Dashed skills are ones you still need."),chips);
+}
+async function ask(q,define){
+  const say=(node,cls)=>{const m=el("div","",cls);m.append(node);$("log").append(m);$("log").scrollTop=1e9;return m};
+  say(define?"Define "+q:q,"msg me");const wait=say("Looking it up…","msg");
+  try{const a=await post("/api/ask",{q,jd:current,define,history,profile:profile()});wait.replaceChildren(rich(a));if(!define)history.push({role:"user",content:q},{role:"assistant",content:a})}
+  catch{wait.textContent="That didn't work. Check that server.py is running, then ask again."}
+}
+["Explain OOP with Java examples","Give me 5 SQL interview queries","Mock interview me for this job","What documents do I carry?","What is the salary package?"].forEach(q=>{const b=el("button",q,"chip");b.onclick=()=>ask(q);$("quick").append(b)});
+$("chat").onsubmit=e=>{e.preventDefault();ask($("q").value);$("q").value=""};
+$("profile").oninput=load;$("find").oninput=$("only").onchange=render;load();
+</script></body></html>
